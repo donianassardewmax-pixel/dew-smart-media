@@ -250,6 +250,13 @@ input[type=range]{accent-color:var(--accent)}
     Play Next moves the selected song after the current song.
   </div>
 
+  <div class="row" style="margin-top:10px">
+    <input id="playlistSearch" class="input"
+      type="search"
+      placeholder="Search this playlist by song, video or URL…"
+      aria-label="Search this playlist">
+  </div>
+
   <div id="playlist" class="small" style="margin-top:10px">
     Playlist is empty.
   </div>
@@ -645,16 +652,30 @@ function renderPlaylist() {
   el.innerHTML = '';
   selectedTracks = new Set();
 
-  const tracks = state && Array.isArray(state.playlistItems)
+  const allTracks = state && Array.isArray(state.playlistItems)
     ? state.playlistItems
     : [];
 
-  if (!tracks.length) {
+  if (!allTracks.length) {
     el.textContent = 'Playlist is empty.';
     return;
   }
 
-  tracks.forEach((track,i)=>{
+  const query = $('playlistSearch').value.trim().toLocaleLowerCase();
+  const tracks = allTracks
+    .map((track,index)=>({track,index}))
+    .filter(({track}) => {
+      if (!query) return true;
+      return String(track.title || '').toLocaleLowerCase().includes(query)
+        || String(track.url || '').toLocaleLowerCase().includes(query);
+    });
+
+  if (!tracks.length) {
+    el.textContent = 'No matching songs or videos found.';
+    return;
+  }
+
+  tracks.forEach(({track,i:index})=>{
     const row = document.createElement('div');
     row.className = 'track';
 
@@ -687,7 +708,7 @@ function renderPlaylist() {
     const edit = document.createElement('button');
     edit.textContent = 'Edit';
     edit.title = 'Edit song name';
-    edit.onclick = () => {
+    edit.onclick = async () => {
       const updatedTitle = window.prompt('Edit song name:', track.title || '');
       if (updatedTitle === null) return;
 
@@ -698,13 +719,25 @@ function renderPlaylist() {
         return;
       }
 
-      send('rename_track',{index:i,title:cleanTitle});
+      try {
+        // Use the track URL as its stable identity, so list reordering
+        // cannot accidentally rename a different song.
+        await api('cmd',{
+          cmd:'rename_track',
+          value:{url:track.url,title:cleanTitle}
+        });
+        setConnection('Song name updated');
+      } catch(err) {
+        showError(err);
+      }
     };
 
     row.append(check,name,now,later,edit);
     el.appendChild(row);
   });
 }
+
+$('playlistSearch').addEventListener('input',renderPlaylist);
 
 function renderState() {
   if (!state) return;
