@@ -54,6 +54,21 @@ function defaultRoom(id) {
   };
 }
 
+function inferMediaType(url) {
+  try {
+    const parsed = new URL(url);
+    const pathname = parsed.pathname.toLowerCase();
+    const host = parsed.hostname.toLowerCase();
+
+    if (/\.(mp3|ogg|m4a|wav|flac|aac)$/i.test(pathname)) return 'music';
+    if (/\.(mp4|webm|mov|m4v|mkv)$/i.test(pathname)) return 'video';
+    if (host === 'soundcloud.com' || host.endsWith('.soundcloud.com')) return 'music';
+  } catch {}
+
+  // Older YouTube/provider links stay in Other until explicitly classified.
+  return 'other';
+}
+
 function makeTrack(value) {
   const input = typeof value === 'string'
     ? { url: value }
@@ -86,9 +101,15 @@ function makeTrack(value) {
     }
   }
 
+  const requestedType = String(input.mediaType || input.type || '').toLowerCase();
+  const mediaType = ['music', 'video', 'other'].includes(requestedType)
+    ? requestedType
+    : inferMediaType(url);
+
   return {
     url,
-    title: title.slice(0, 180)
+    title: title.slice(0, 180),
+    mediaType
   };
 }
 
@@ -539,20 +560,9 @@ function applyCommand(room, command, value) {
     }
 
     case 'rename_track': {
-      let data = value && typeof value === 'object' ? value : {};
-
-      // Accept JSON text as well, so the LSL menu can send the same command.
-      if (typeof value === 'string') {
-        try {
-          data = JSON.parse(value);
-        } catch {
-          data = {};
-        }
-      }
-
+      const data = value && typeof value === 'object' ? value : {};
       let index = -1;
 
-      // Prefer URL as a stable track identity for browser edits.
       if (typeof data.url === 'string' && data.url) {
         index = list.tracks.findIndex(track => track.url === data.url);
       } else {
@@ -562,21 +572,39 @@ function applyCommand(room, command, value) {
       const title = String(data.title || '').trim().slice(0, 180);
 
       if (!Number.isInteger(index) || index < 0 || index >= list.tracks.length) {
-        return {
-          ok: false,
-          error: 'Track not found in the active playlist.'
-        };
+        return { ok: false, error: 'Track not found in the active playlist.' };
       }
 
       if (!title) {
-        return {
-          ok: false,
-          error: 'Song name cannot be empty.'
-        };
+        return { ok: false, error: 'Song name cannot be empty.' };
       }
 
-      // Change only the display title. Keep the URL and playback state intact.
+      // Rename only; media URL and playback position are not changed.
       list.tracks[index].title = title;
+      break;
+    }
+
+    case 'set_track_type': {
+      const data = value && typeof value === 'object' ? value : {};
+      let index = -1;
+
+      if (typeof data.url === 'string' && data.url) {
+        index = list.tracks.findIndex(track => track.url === data.url);
+      } else {
+        index = Number(data.index);
+      }
+
+      const mediaType = String(data.mediaType || '').toLowerCase();
+
+      if (!Number.isInteger(index) || index < 0 || index >= list.tracks.length) {
+        return { ok: false, error: 'Track not found in the active playlist.' };
+      }
+
+      if (!['music', 'video', 'other'].includes(mediaType)) {
+        return { ok: false, error: 'Choose Music, Video or Other.' };
+      }
+
+      list.tracks[index].mediaType = mediaType;
       break;
     }
 
