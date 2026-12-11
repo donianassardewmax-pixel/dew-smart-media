@@ -746,26 +746,47 @@ function renderPlaylist() {
     const edit = document.createElement('button');
     edit.textContent = 'Edit';
     edit.title = 'Edit song or video name';
-    edit.onclick = async () => {
-      const updatedTitle = window.prompt('Edit song / video name:', track.title || '');
-      if (updatedTitle === null) return;
+    edit.onclick = () => {
+      const editor = document.createElement('input');
+      editor.className = 'input';
+      editor.type = 'text';
+      editor.maxLength = 180;
+      editor.value = track.title || '';
+      editor.setAttribute('aria-label','New song or video name');
+      editor.style.minWidth = '160px';
 
-      const cleanTitle = updatedTitle.trim();
+      const save = document.createElement('button');
+      save.textContent = 'Save';
+      save.className = 'primary';
+      save.onclick = async () => {
+        const cleanTitle = editor.value.trim();
 
-      if (!cleanTitle) {
-        setConnection('Name cannot be empty');
-        return;
-      }
+        if (!cleanTitle) {
+          setConnection('Name cannot be empty');
+          editor.focus();
+          return;
+        }
 
-      try {
-        await api('cmd',{
-          cmd:'rename_track',
-          value:{url:track.url,title:cleanTitle}
-        });
-        setConnection('Name updated');
-      } catch(err) {
-        showError(err);
-      }
+        save.disabled = true;
+        try {
+          await api('cmd',{
+            cmd:'rename_track',
+            value:{url:track.url,title:cleanTitle}
+          });
+          setConnection('Name updated');
+        } catch(err) {
+          save.disabled = false;
+          showError(err);
+        }
+      };
+
+      const cancel = document.createElement('button');
+      cancel.textContent = 'Cancel';
+      cancel.onclick = renderPlaylist;
+
+      row.replaceChildren(check,editor,save,cancel);
+      editor.focus();
+      editor.select();
     };
 
     row.append(check,name,typeSelect,now,later,edit);
