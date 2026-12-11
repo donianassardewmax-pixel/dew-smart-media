@@ -194,6 +194,11 @@ input[type=range]{accent-color:var(--accent)}
   <div class="row" style="margin-top:8px">
     <input class="input" id="mediaTitle"
       placeholder="Song / Media name (optional)">
+    <select class="select" id="mediaType" aria-label="Media type">
+      <option value="music">Music</option>
+      <option value="video">Video / Movie</option>
+      <option value="other">Other</option>
+    </select>
   </div>
 
   <div class="small" style="margin-top:7px">
@@ -255,6 +260,12 @@ input[type=range]{accent-color:var(--accent)}
       type="search"
       placeholder="Search this playlist by song, video or URL…"
       aria-label="Search this playlist">
+    <select id="mediaFilter" class="select" aria-label="Filter media type">
+      <option value="all">All Media</option>
+      <option value="music">Music Library</option>
+      <option value="video">Video Library</option>
+      <option value="other">Unsorted</option>
+    </select>
   </div>
 
   <div id="playlist" class="small" style="margin-top:10px">
@@ -662,12 +673,16 @@ function renderPlaylist() {
   }
 
   const query = $('playlistSearch').value.trim().toLocaleLowerCase();
+  const mediaFilter = $('mediaFilter').value;
   const tracks = allTracks
     .map((track,index)=>({track,index}))
     .filter(({track}) => {
-      if (!query) return true;
-      return String(track.title || '').toLocaleLowerCase().includes(query)
+      const type = track.mediaType || 'other';
+      const matchesType = mediaFilter === 'all' || type === mediaFilter;
+      const matchesSearch = !query
+        || String(track.title || '').toLocaleLowerCase().includes(query)
         || String(track.url || '').toLocaleLowerCase().includes(query);
+      return matchesType && matchesSearch;
     });
 
   if (!tracks.length) {
@@ -705,39 +720,61 @@ function renderPlaylist() {
     later.textContent = 'Play Next';
     later.onclick = () => send('play_next',i);
 
-    const edit = document.createElement('button');
-    edit.textContent = 'Edit';
-    edit.title = 'Edit song name';
-    edit.onclick = async () => {
-      const updatedTitle = window.prompt('Edit song name:', track.title || '');
-      if (updatedTitle === null) return;
-
-      const cleanTitle = updatedTitle.trim();
-
-      if (!cleanTitle) {
-        setConnection('Song name cannot be empty');
-        return;
-      }
-
+    const typeSelect = document.createElement('select');
+    typeSelect.className = 'select';
+    typeSelect.style.flex = '0 0 108px';
+    typeSelect.setAttribute('aria-label','Media category');
+    [['music','Music'],['video','Video'],['other','Other']].forEach(([value,label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      typeSelect.appendChild(option);
+    });
+    typeSelect.value = track.mediaType || 'other';
+    typeSelect.onchange = async () => {
       try {
-        // Use the track URL as its stable identity, so list reordering
-        // cannot accidentally rename a different song.
         await api('cmd',{
-          cmd:'rename_track',
-          value:{url:track.url,title:cleanTitle}
+          cmd:'set_track_type',
+          value:{url:track.url,mediaType:typeSelect.value}
         });
-        setConnection('Song name updated');
+        setConnection('Media category updated');
       } catch(err) {
         showError(err);
       }
     };
 
-    row.append(check,name,now,later,edit);
+    const edit = document.createElement('button');
+    edit.textContent = 'Edit';
+    edit.title = 'Edit song or video name';
+    edit.onclick = async () => {
+      const updatedTitle = window.prompt('Edit song / video name:', track.title || '');
+      if (updatedTitle === null) return;
+
+      const cleanTitle = updatedTitle.trim();
+
+      if (!cleanTitle) {
+        setConnection('Name cannot be empty');
+        return;
+      }
+
+      try {
+        await api('cmd',{
+          cmd:'rename_track',
+          value:{url:track.url,title:cleanTitle}
+        });
+        setConnection('Name updated');
+      } catch(err) {
+        showError(err);
+      }
+    };
+
+    row.append(check,name,typeSelect,now,later,edit);
     el.appendChild(row);
   });
 }
 
 $('playlistSearch').addEventListener('input',renderPlaylist);
+$('mediaFilter').addEventListener('change',renderPlaylist);
 
 function renderState() {
   if (!state) return;
@@ -875,7 +912,8 @@ $('add').onclick = async () => {
 
   send('add',{
     url,
-    title
+    title,
+    mediaType:$('mediaType').value
   });
 
   $('url').value = '';
