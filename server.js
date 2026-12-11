@@ -576,6 +576,39 @@ function applyCommand(room, command, value) {
       break;
     }
 
+    case 'delete_track': {
+      let data = value && typeof value === 'object' ? value : {};
+      if (typeof value === 'string') {
+        try { data = JSON.parse(value); } catch { data = {}; }
+      }
+
+      const index = typeof data.url === 'string' && data.url
+        ? list.tracks.findIndex(track => track.url === data.url)
+        : Number(data.index);
+
+      if (!Number.isInteger(index) || index < 0 || index >= list.tracks.length) {
+        return { ok: false, error: 'Track not found in the active playlist.' };
+      }
+
+      const oldIndex = room.index;
+      list.tracks.splice(index, 1);
+
+      if (!list.tracks.length) {
+        room.index = -1;
+        room.currentUrl = '';
+        room.status = 'stopped';
+        room.position = 0;
+        room.startedAt = null;
+      } else if (index < oldIndex) {
+        room.index = oldIndex - 1;
+        room.currentUrl = list.tracks[room.index].url;
+      } else if (index === oldIndex) {
+        startTrack(room, Math.min(index, list.tracks.length - 1), now);
+      }
+
+      break;
+    }
+
     case 'rename_track': {
       let data = value && typeof value === 'object' ? value : {};
       if (typeof value === 'string') {
