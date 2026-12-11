@@ -287,11 +287,26 @@ function snapshot(room, options = null) {
     // LSL receives an empty legacy array to avoid duplicating thousands of URLs.
     playlist: lslMode ? [] : room.playlist,
 
-    // Web gets all tracks; LSL requests small pages to protect script memory.
+    // Web gets all tracks. LSL can request a small, searchable page.
     playlistItems: lslMode
-      ? tracks.slice(trackOffset, trackOffset + trackLimit)
+      ? tracks
+          .map((track, index) => ({ ...track, index }))
+          .filter(track => {
+            const search = String(options.trackSearch || '').trim().toLocaleLowerCase();
+            if (!search) return true;
+            return String(track.title || '').toLocaleLowerCase().includes(search)
+              || String(track.url || '').toLocaleLowerCase().includes(search);
+          })
+          .slice(trackOffset, trackOffset + trackLimit)
       : tracks,
-    trackCount: tracks.length,
+    trackCount: lslMode
+      ? tracks.filter(track => {
+          const search = String(options.trackSearch || '').trim().toLocaleLowerCase();
+          if (!search) return true;
+          return String(track.title || '').toLocaleLowerCase().includes(search)
+            || String(track.url || '').toLocaleLowerCase().includes(search);
+        }).length
+      : tracks.length,
     trackOffset: lslMode ? trackOffset : 0,
 
     playlists: lslMode
@@ -524,14 +539,32 @@ function applyCommand(room, command, value) {
     }
 
     case 'rename_track': {
-      const data = value && typeof value === 'object' ? value : {};
-      const index = Number(data.index);
+      let data = value && typeof value === 'object' ? value : {};
+
+      // Accept JSON text as well, so the LSL menu can send the same command.
+      if (typeof value === 'string') {
+        try {
+          data = JSON.parse(value);
+        } catch {
+          data = {};
+        }
+      }
+
+      let index = -1;
+
+      // Prefer URL as a stable track identity for browser edits.
+      if (typeof data.url === 'string' && data.url) {
+        index = list.tracks.findIndex(track => track.url === data.url);
+      } else {
+        index = Number(data.index);
+      }
+
       const title = String(data.title || '').trim().slice(0, 180);
 
       if (!Number.isInteger(index) || index < 0 || index >= list.tracks.length) {
         return {
           ok: false,
-          error: 'Invalid track index.'
+          error: 'Track not found in the active playlist.'
         };
       }
 
@@ -987,7 +1020,8 @@ const server = http.createServer(async (req, res) => {
           trackOffset: url.searchParams.get('trackOffset'),
           trackLimit: url.searchParams.get('trackLimit'),
           playlistOffset: url.searchParams.get('playlistOffset'),
-          playlistLimit: url.searchParams.get('playlistLimit')
+          playlistLimit: url.searchParams.get('playlistLimit'),
+          trackSearch: url.searchParams.get('trackSearch') || ''
         }));
       }
 
