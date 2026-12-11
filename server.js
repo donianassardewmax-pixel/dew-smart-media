@@ -70,9 +70,18 @@ function inferMediaType(url) {
 }
 
 function makeTrack(value) {
-  const input = typeof value === 'string'
-    ? { url: value }
-    : value;
+  let input = value;
+
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      input = parsed && typeof parsed === 'object'
+        ? parsed
+        : { url: value };
+    } catch {
+      input = { url: value };
+    }
+  }
 
   if (!input || typeof input !== 'object') return null;
 
@@ -314,18 +323,26 @@ function snapshot(room, options = null) {
           .map((track, index) => ({ ...track, index }))
           .filter(track => {
             const search = String(options.trackSearch || '').trim().toLocaleLowerCase();
-            if (!search) return true;
-            return String(track.title || '').toLocaleLowerCase().includes(search)
+            const mediaType = String(options.trackType || 'all').toLowerCase();
+            const matchesType = mediaType === 'all'
+              || String(track.mediaType || 'other').toLowerCase() === mediaType;
+            const matchesSearch = !search
+              || String(track.title || '').toLocaleLowerCase().includes(search)
               || String(track.url || '').toLocaleLowerCase().includes(search);
+            return matchesType && matchesSearch;
           })
           .slice(trackOffset, trackOffset + trackLimit)
       : tracks,
     trackCount: lslMode
       ? tracks.filter(track => {
           const search = String(options.trackSearch || '').trim().toLocaleLowerCase();
-          if (!search) return true;
-          return String(track.title || '').toLocaleLowerCase().includes(search)
+          const mediaType = String(options.trackType || 'all').toLowerCase();
+          const matchesType = mediaType === 'all'
+            || String(track.mediaType || 'other').toLowerCase() === mediaType;
+          const matchesSearch = !search
+            || String(track.title || '').toLocaleLowerCase().includes(search)
             || String(track.url || '').toLocaleLowerCase().includes(search);
+          return matchesType && matchesSearch;
         }).length
       : tracks.length,
     trackOffset: lslMode ? trackOffset : 0,
@@ -560,7 +577,10 @@ function applyCommand(room, command, value) {
     }
 
     case 'rename_track': {
-      const data = value && typeof value === 'object' ? value : {};
+      let data = value && typeof value === 'object' ? value : {};
+      if (typeof value === 'string') {
+        try { data = JSON.parse(value); } catch { data = {}; }
+      }
       let index = -1;
 
       if (typeof data.url === 'string' && data.url) {
@@ -585,7 +605,10 @@ function applyCommand(room, command, value) {
     }
 
     case 'set_track_type': {
-      const data = value && typeof value === 'object' ? value : {};
+      let data = value && typeof value === 'object' ? value : {};
+      if (typeof value === 'string') {
+        try { data = JSON.parse(value); } catch { data = {}; }
+      }
       let index = -1;
 
       if (typeof data.url === 'string' && data.url) {
@@ -1049,7 +1072,8 @@ const server = http.createServer(async (req, res) => {
           trackLimit: url.searchParams.get('trackLimit'),
           playlistOffset: url.searchParams.get('playlistOffset'),
           playlistLimit: url.searchParams.get('playlistLimit'),
-          trackSearch: url.searchParams.get('trackSearch') || ''
+          trackSearch: url.searchParams.get('trackSearch') || '',
+          trackType: url.searchParams.get('trackType') || 'all'
         }));
       }
 
