@@ -593,7 +593,6 @@ function applyCommand(room, command, value) {
       const oldIndex = room.index;
       const oldStatus = room.status;
       const oldPosition = currentPosition(room, now);
-      const oldStartedAt = room.startedAt;
 
       list.tracks.splice(index, 1);
 
@@ -603,22 +602,20 @@ function applyCommand(room, command, value) {
         room.status = 'stopped';
         room.position = 0;
         room.startedAt = null;
-      } else if (index < oldIndex) {
-        room.index = oldIndex - 1;
-        room.currentUrl = list.tracks[room.index].url;
       } else if (index === oldIndex) {
+        // The playing track was removed: move to the next available entry.
         room.index = Math.min(index, list.tracks.length - 1);
         room.currentUrl = list.tracks[room.index].url;
         room.position = 0;
         room.status = oldStatus;
         room.startedAt = oldStatus === 'playing' ? now : null;
-        if (oldStatus !== 'playing') {
-          room.position = oldStatus === 'paused' ? 0 : 0;
-        }
-        room.on = oldStatus === 'playing' ? true : room.on;
       } else {
+        // The current track remains the same. Preserve its exact position.
+        room.index = oldIndex > index ? oldIndex - 1 : oldIndex;
+        room.currentUrl = list.tracks[room.index].url;
         room.position = oldPosition;
-        room.startedAt = oldStartedAt;
+        room.status = oldStatus;
+        room.startedAt = oldStatus === 'playing' ? now : null;
       }
 
       break;
